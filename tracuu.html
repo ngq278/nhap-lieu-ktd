@@ -3,7 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Tra cứu kết quả thi</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Tra cứu kết quả kiểm tra giữa kỳ — Kỹ thuật điện</title>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
@@ -77,6 +79,19 @@ body{
 .detail-grid{display:flex;gap:20px;flex-wrap:wrap;padding-top:12px;border-top:0.5px solid var(--border)}
 .detail-cell .label{font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.04em}
 .detail-cell .val{font-size:15px;font-weight:500;margin-top:1px}
+.detail-cell{min-width:0;max-width:100%}
+.detail-cell .val{overflow-wrap:anywhere}
+
+/* v6: xếp hạng + nhóm chi tiết */
+.rank-box{text-align:right}
+.rank-box .rank-label{font-size:11px;color:var(--text2);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px}
+.rank-badge{display:inline-block;padding:8px 22px;border-radius:24px;font-size:22px;font-weight:700;line-height:1.1}
+.badge-lop{display:inline-block;padding:2px 10px;border-radius:20px;font-size:11px;font-weight:500;background:var(--bg3);color:var(--text2);margin-top:6px;margin-left:4px}
+.group{padding-top:12px;margin-top:12px;border-top:0.5px solid var(--border)}
+.group:first-of-type{margin-top:0}
+.group-title{font-size:12px;font-weight:600;color:var(--text2);margin-bottom:8px}
+.group .detail-grid{padding-top:0;border-top:none}
+.legend{font-size:11px;color:var(--text3);margin-top:14px;padding-top:10px;border-top:0.5px solid var(--border)}
 
 /* States */
 .state-box{text-align:center;padding:2.5rem 1rem;color:var(--text2)}
@@ -92,9 +107,9 @@ body{
 .toast.show{opacity:1}
 
 @media(max-width:480px){
-  .score-big .num{font-size:36px}
+  .rank-badge{font-size:19px;padding:7px 18px}
   .score-header{flex-direction:column}
-  .score-big{text-align:left}
+  .rank-box{text-align:left}
 }
 </style>
 </head>
@@ -104,15 +119,15 @@ body{
   <!-- Header -->
   <div class="page-header">
     <div class="icon">&#127979;</div>
-    <h1 id="page-title">Tra cứu kết quả thi</h1>
-    <p id="page-sub">Nhập MSSV để xem điểm của bạn</p>
+    <h1 id="page-title">Tra cứu kết quả giữa kỳ — Kỹ thuật điện</h1>
+    <p id="page-sub">Nhập MSSV để xem kết quả của bạn</p>
   </div>
 
   <!-- Form tra cứu -->
   <div class="card">
     <div class="field">
       <label>Mã số sinh viên (MSSV)</label>
-      <input id="mssv" placeholder="VD: 2311234" maxlength="20"
+      <input id="mssv" placeholder="VD: 20231234" maxlength="15" inputmode="numeric" autocomplete="off"
         oninput="this.value=this.value.toUpperCase()"
         onkeydown="if(event.key==='Enter')lookup()" autofocus />
     </div>
@@ -122,7 +137,7 @@ body{
     </div>
     <button class="btn" id="btn-lookup" onclick="lookup()">
       <span id="btn-icon">&#128269;</span>
-      <span id="btn-text">Tra cứu điểm</span>
+      <span id="btn-text">Tra cứu kết quả</span>
     </button>
     <p class="hint" style="text-align:center;margin-top:8px">Nhập MSSV rồi nhấn Enter hoặc bấm Tra cứu</p>
   </div>
@@ -138,7 +153,7 @@ body{
 // ══════════════════════════════════════════════════════
 //  ĐỔI DÒNG NÀY thành URL Apps Script của thầy
 //  (giống HARDCODED_API_URL trong index.html)
-const API_URL = "https://script.google.com/macros/s/AKfycbycqWjWO6w5nhTyYrNodqnE2xigVoytYTb7YDhmnKLWl3j7QKsPR_KszqX_grot1wilKA/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbzy8Sm-PfWu2tosierzxf4m4k_kxpoc2IlyBusACOw9R4EOz1p-LJL-SudU-1v3fDuE/exec";
 // ══════════════════════════════════════════════════════
 
 async function _get(params) {
@@ -146,7 +161,7 @@ async function _get(params) {
   const ctrl = new AbortController();
   const tid = setTimeout(() => ctrl.abort(), 20000);
   try {
-    const r = await fetch(url, { redirect: "follow", signal: ctrl.signal });
+    const r = await fetch(url, { redirect: "follow", signal: ctrl.signal, referrerPolicy: "no-referrer" });
     clearTimeout(tid);
     if (!r.ok) throw new Error("HTTP " + r.status);
     return await r.json();
@@ -155,6 +170,9 @@ async function _get(params) {
     throw e;
   }
 }
+
+// Chặn bấm liên tục: tối thiểu 2 giây giữa hai lần tra cứu
+let _lastLookup = 0;
 
 // ── Load dropdown kỳ thi ──────────────────────────────
 async function loadKyList() {
@@ -182,6 +200,9 @@ async function lookup() {
   const btnIc = document.getElementById("btn-icon");
 
   if (!mssv) { toast("Vui lòng nhập MSSV!"); document.getElementById("mssv").focus(); return; }
+  if (!/^[A-Z0-9]{5,15}$/.test(mssv)) { toast("MSSV chỉ gồm chữ số/chữ cái, 5–15 ký tự"); return; }
+  if (Date.now() - _lastLookup < 2000) { toast("Vui lòng đợi vài giây rồi tra cứu lại"); return; }
+  _lastLookup = Date.now();
 
   // Loading state
   btn.disabled = true;
@@ -199,7 +220,7 @@ async function lookup() {
         <div class="state-box">
           <div class="icon">&#128269;</div>
           <p><strong>${escHtml(mssv)}</strong> — ${escHtml(r.error || "Không tìm thấy kết quả")}</p>
-          <p style="font-size:12px;color:var(--text3);margin-top:8px">Kiểm tra lại MSSV hoặc chọn đúng kỳ thi.</p>
+          <p style="font-size:12px;color:var(--text3);margin-top:8px">Nếu bạn đã dự kiểm tra mà chưa thấy kết quả, hãy liên hệ giảng viên.</p>
         </div>`;
     } else {
       area.innerHTML = r.results.map(renderCard).join("");
@@ -209,54 +230,55 @@ async function lookup() {
   } finally {
     btn.disabled = false;
     document.getElementById("btn-icon").outerHTML = '<span id="btn-icon">&#128269;</span>';
-    document.getElementById("btn-text").textContent = "Tra cứu điểm";
+    document.getElementById("btn-text").textContent = "Tra cứu kết quả";
   }
 }
 
-function renderCard(item) {
-  const diem  = parseFloat(item.tong_diem) || 0;
-  const pct   = Math.min(100, Math.round(diem * 10));
-  const color = diem >= 8.5 ? "#639922" : diem >= 7.0 ? "#185FA5" : diem >= 5.5 ? "#BA7517" : "#E24B4A";
-  const trackBg = diem >= 8.5 ? "#EAF3DE" : diem >= 7.0 ? "#E6F1FB" : diem >= 5.5 ? "#FAEEDA" : "#FCEBEB";
-  const diemStr = diem % 1 === 0 ? diem.toFixed(1) : String(item.tong_diem);
+const HANG = {   // xếp hạng: [màu chữ, màu nền]
+  "Nhựa":      ["#5f5e5a", "#ECEBE6"],
+  "Nhôm":      ["#4a5d70", "#E3EAF0"],
+  "Đồng":      ["#8a4b12", "#F6E5D2"],
+  "Bạc":       ["#505c68", "#E9ECF0"],
+  "Vàng":      ["#7a5a00", "#FAEDB8"],
+  "Bạch kim":  ["#0b5f5f", "#D6F0EF"],
+  "Kim cương": ["#134f8c", "#DCEBFA"],
+};
+const HANG_THU_TU = "Nhựa → Nhôm → Đồng → Bạc → Vàng → Bạch kim → Kim cương";
 
-  const detailCells = [
-    item.diem_mcq != null && item.diem_mcq !== ""
-      ? cellHtml("Phần A (MCQ)", item.diem_mcq) : "",
-    item.diem_tl != null && item.diem_tl !== ""
-      ? cellHtml("Phần B (Tự luận)", item.diem_tl) : "",
-    item.diem_tl_thu > 0
-      ? cellHtml("TL thủ công (+)", item.diem_tl_thu) : "",
-    item.ma_de
-      ? cellHtml("Mã đề", item.ma_de) : "",
-    item.dung_tong
-      ? cellHtml("Đúng / Tổng", item.dung_tong) : "",
-    item.lop
-      ? cellHtml("Lớp", item.lop) : "",
-  ].filter(Boolean).join("");
+function renderCard(item) {
+  const hang = String(item.xep_loai || "");
+  const mau  = HANG[hang] || ["#5f5e5a", "#ECEBE6"];
+
+  // v6: chỉ hiện chi_tiet do giảng viên soạn; gom theo "nhom" (vd "Bài 1", "Bài 2")
+  const ds = Array.isArray(item.chi_tiet) ? item.chi_tiet : [];
+  const nhoms = [];
+  ds.forEach(m => {
+    const t = String(m.nhom || "");
+    let g = nhoms.find(x => x.t === t);
+    if (!g) { g = { t, cells: [] }; nhoms.push(g); }
+    g.cells.push(cellHtml(m.nhan, m.gia_tri));
+  });
+  const groupsHtml = nhoms.map(g => `
+  <div class="group">
+    ${g.t ? `<div class="group-title">${escHtml(g.t)}</div>` : ""}
+    <div class="detail-grid">${g.cells.join("")}</div>
+  </div>`).join("");
 
   return `
 <div class="score-card">
   <div class="score-header">
     <div>
       <div class="student-name">${escHtml(item.ho_ten || item.mssv)}</div>
-      <div class="student-id">${escHtml(item.mssv)}</div>
-      ${item.ky ? `<div class="ky-badge">${escHtml(item.ky)}</div>` : ""}
+      <div class="student-id">MSSV: ${escHtml(item.mssv)}</div>
+      <div>${item.ky ? `<span class="ky-badge">${escHtml(item.ky)}</span>` : ""}${item.lop ? `<span class="badge-lop">Lớp ${escHtml(item.lop)}</span>` : ""}</div>
     </div>
-    <div class="score-big">
-      <div class="num" style="color:${color}">${diemStr}</div>
-      <div class="denom">/ 10 điểm</div>
-      <div>
-        <span class="xep-loai-badge" style="background:${trackBg};color:${color}">
-          ${escHtml(item.xep_loai || "")}
-        </span>
-      </div>
+    <div class="rank-box">
+      <div class="rank-label">Xếp hạng</div>
+      <span class="rank-badge" style="background:${mau[1]};color:${mau[0]}">${escHtml(hang || "—")}</span>
     </div>
   </div>
-  <div class="score-bar">
-    <div class="score-bar-fill" style="width:${pct}%;background:${color}"></div>
-  </div>
-  ${detailCells ? `<div class="detail-grid">${detailCells}</div>` : ""}
+  ${groupsHtml}
+  <div class="legend">Thang xếp hạng: ${HANG_THU_TU}</div>
 </div>`;
 }
 
@@ -274,21 +296,8 @@ function toast(msg){
   clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove("show"),2500);
 }
 
-// ── Lấy tên môn từ getConfig (nếu có) để cập nhật tiêu đề ──────
-async function loadTitle() {
-  if (!API_URL) return;
-  try {
-    const r = await _get({ action: "getConfig" });
-    if (r.ok && r.config && r.config.mon) {
-      document.getElementById("page-title").textContent = "Tra cứu kết quả — " + r.config.mon;
-      document.title = "Tra cứu điểm · " + r.config.mon;
-    }
-  } catch(e) {}
-}
-
 // ── INIT ─────────────────────────────────────────────
 loadKyList();
-loadTitle();
 
 // Hỗ trợ param MSSV trên URL: tracuu.html?mssv=2311234
 (function checkParam(){
@@ -297,6 +306,7 @@ loadTitle();
   if (m) {
     document.getElementById("mssv").value = m.toUpperCase();
     setTimeout(lookup, 600); // đợi dropdown kỳ thi load xong
+    history.replaceState(null, "", location.pathname); // không để MSSV nằm lại trên thanh địa chỉ
   }
 })();
 </script>
